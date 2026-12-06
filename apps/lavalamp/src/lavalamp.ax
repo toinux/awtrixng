@@ -1,0 +1,394 @@
+# @name LavaLamp
+# @desc Ambient lava lamp with wax blobs that heat, rise, merge and sink
+# @author toinux@gmail.com
+# @version 1.0.0
+# @config lc color "Lava color" default=#FF3000
+# @config bg color "Background color" default=#200008
+# @config nb slider "Blobs" min=2 max=6 default=4
+# @config sp slider "Speed" min=1 max=10 default=3
+
+import math
+
+# Rendering works in fixed point: positions in 1/8 px; a blob's field reaches twice its radius.
+# Sizes, speeds and zones were tuned on 8 rows and scale with height() (k), so taller panels
+# keep the same proportions; wider panels get more blobs, up to the 6 unrolled slots.
+class LavaLamp
+  var bg, count, speed
+  var lava_r, lava_g, lava_b, edge_r, edge_g, edge_b, hot_r, hot_g, hot_b
+  var bx, by, vx, vy, heat, rad, phase, freq   # per-blob physics (floats, px)
+  var qx, qy, qt, span, reach, scale           # per-blob render params (1/8 px ints)
+  var last_ms, clock, tick
+  var k, band, bandm                           # height / 8; puddle edge band (1/8 px), its field scale
+
+  def init()
+    self.bg = store.get("bg")
+    self.speed = store.get("sp") / 3.0
+    var lava = store.get("lc")
+    var hot = self.blend(0xFFD060, lava, 0.6)
+    self.lava_r = (lava >> 16) & 255
+    self.lava_g = (lava >> 8) & 255
+    self.lava_b = lava & 255
+    self.edge_r = (self.bg >> 16) & 255
+    self.edge_g = (self.bg >> 8) & 255
+    self.edge_b = self.bg & 255
+    self.hot_r = ((hot >> 16) & 255) - self.lava_r
+    self.hot_g = ((hot >> 8) & 255) - self.lava_g
+    self.hot_b = (hot & 255) - self.lava_b
+
+    var w = width()
+    var h = height()
+    self.k = h / 8.0
+    self.count = int(store.get("nb") * w / 32.0 + 0.5)
+    if self.count > 6 self.count = 6 end
+    self.band = int(16 * self.k)
+    self.bandm = 4194304 / (self.band * self.band)
+    self.bx = []
+    self.by = []
+    self.vx = []
+    self.vy = []
+    self.heat = []
+    self.rad = []
+    self.phase = []
+    self.freq = []
+    self.qx = []
+    self.qy = []
+    self.qt = []
+    self.span = []
+    self.reach = []
+    self.scale = []
+    var i = 0
+    while i < self.count
+      var r = (1.6 + self.rnd(11) / 10.0) * self.k
+      var r8 = int(r * 16)                     # field support 2r, in 1/8 px
+      self.rad.push(r)
+      self.bx.push((i + 0.5) * w / self.count)
+      self.by.push(self.rnd(h * 10) / 10.0)
+      self.vx.push(0.0)
+      self.vy.push(0.0)
+      self.heat.push(self.rnd(100) / 100.0)
+      self.phase.push(self.rnd(628) / 100.0)
+      self.freq.push(0.15 + self.rnd(25) / 100.0)
+      self.qx.push(0)
+      self.qy.push(0)
+      self.qt.push(0)
+      self.span.push(r8)
+      self.reach.push(r8 * r8)
+      self.scale.push(4194304 / (r8 * r8))   # field 4096 at the centre after >> 16
+      i += 1
+    end
+
+    self.last_ms = now_ms()
+    self.clock = 0.0
+    self.tick = 0
+  end
+
+  def rnd(n)
+    var v = math.rand() % n
+    return v < 0 ? -v : v
+  end
+
+  def blend(a, b, amount)
+    var r = int(((a >> 16) & 255) * amount + ((b >> 16) & 255) * (1 - amount))
+    var g = int(((a >> 8) & 255) * amount + ((b >> 8) & 255) * (1 - amount))
+    var blue = int((a & 255) * amount + (b & 255) * (1 - amount))
+    return rgb(r, g, blue)
+  end
+
+  def step(dt, w, h)
+    var bx = self.bx
+    var by = self.by
+    var vx = self.vx
+    var vy = self.vy
+    var heat = self.heat
+    var t = self.clock
+    var k = self.k
+    self.tick = 1 - self.tick
+    dt *= 2
+    var i = self.tick
+    while i < self.count
+      var r = self.rad[i]
+      var y = by[i]
+      var tp = heat[i]
+      # small blobs heat and cool faster; the middle keeps its temperature
+      if y > h - 2.0 * k
+        tp += dt * 0.6 * k / r
+      elif y < 1.5 * k
+        tp -= dt * 0.6 * k / r
+      else
+        tp -= dt * 0.03
+      end
+      if tp < 0 tp = 0.0 end
+      if tp > 1 tp = 1.0 end
+      heat[i] = tp
+
+      var v = vy[i]
+      v += ((0.5 - tp) * 4.0 * k - v * 0.9) * dt
+      y += v * dt
+      if y > h - 0.8 * k
+        y = h - 0.8 * k
+        if v > 0 v = 0.0 end
+      end
+      if y < 0 - r * 0.4
+        y = 0 - r * 0.4
+        if v < 0 v = 0.0 end
+      end
+      vy[i] = v
+      by[i] = y
+
+      var u = vx[i]
+      u += (math.sin(t * self.freq[i] + self.phase[i]) * 0.7 * k - u) * dt * 0.8
+      var x = bx[i] + u * dt
+      if x < 1
+        x = 1.0
+        if u < 0 u = 0 - u end
+      end
+      if x > w - 2
+        x = w - 2.0
+        if u > 0 u = 0 - u end
+      end
+      vx[i] = u
+      bx[i] = x
+
+      self.qx[i] = int(x * 8)
+      self.qy[i] = int(y * 8)
+      self.qt[i] = (self.qy[i] - self.span[i]) >> 3
+      i += 2
+    end
+  end
+
+  # The hot loop touches no list: on the device a list read costs ~25 µs, local arithmetic ~5 µs.
+  # Blob slots are unrolled into locals. Field units: 4096 = blob centre, 2304 = blob edge.
+  def draw()
+    var now = now_ms()
+    var dt = (now - self.last_ms) / 1000.0
+    self.last_ms = now
+    if dt > 0.05 dt = 0.05 end
+    dt *= self.speed
+    self.clock += dt
+
+    var w = width()
+    var h = height()
+    self.step(dt, w, h)
+
+    var n = self.count
+    var qx = self.qx
+    var qy = self.qy
+    var rr = self.reach
+    var inv = self.scale
+    var qt = self.qt
+    var x0 = -100000
+    var y0 = 0
+    var r0 = 0
+    var i0 = 0
+    var t0 = 0
+    var c0 = 0
+    if n > 0
+      x0 = qx[0]
+      y0 = qy[0]
+      r0 = rr[0]
+      i0 = inv[0]
+      t0 = qt[0]
+    end
+    var x1 = -100000
+    var y1 = 0
+    var r1 = 0
+    var i1 = 0
+    var t1 = 0
+    var c1 = 0
+    if n > 1
+      x1 = qx[1]
+      y1 = qy[1]
+      r1 = rr[1]
+      i1 = inv[1]
+      t1 = qt[1]
+    end
+    var x2 = -100000
+    var y2 = 0
+    var r2 = 0
+    var i2 = 0
+    var t2 = 0
+    var c2 = 0
+    if n > 2
+      x2 = qx[2]
+      y2 = qy[2]
+      r2 = rr[2]
+      i2 = inv[2]
+      t2 = qt[2]
+    end
+    var x3 = -100000
+    var y3 = 0
+    var r3 = 0
+    var i3 = 0
+    var t3 = 0
+    var c3 = 0
+    if n > 3
+      x3 = qx[3]
+      y3 = qy[3]
+      r3 = rr[3]
+      i3 = inv[3]
+      t3 = qt[3]
+    end
+    var x4 = -100000
+    var y4 = 0
+    var r4 = 0
+    var i4 = 0
+    var t4 = 0
+    var c4 = 0
+    if n > 4
+      x4 = qx[4]
+      y4 = qy[4]
+      r4 = rr[4]
+      i4 = inv[4]
+      t4 = qt[4]
+    end
+    var x5 = -100000
+    var y5 = 0
+    var r5 = 0
+    var i5 = 0
+    var t5 = 0
+    var c5 = 0
+    if n > 5
+      x5 = qx[5]
+      y5 = qy[5]
+      r5 = rr[5]
+      i5 = inv[5]
+      t5 = qt[5]
+    end
+
+    var lr = self.lava_r
+    var lg = self.lava_g
+    var lb = self.lava_b
+    var er = self.edge_r
+    var eg = self.edge_g
+    var eb = self.edge_b
+    var hr = self.hot_r
+    var hg = self.hot_g
+    var hb = self.hot_b
+    var t = self.clock
+    var floor8 = h * 8.0
+    var drift = math.sin(t * 0.37) * 2.0
+    var k = self.k
+    var band = self.band
+    var bb = band * band
+    var bm = self.bandm
+    var puddle_top = h - int(2 * k)
+    var dx = 0
+    var e = 0
+    var q = 0
+
+    clear(self.bg)
+    var x = 0
+    while x < w
+      var px = x * 8 + 4
+      var top = puddle_top
+      dx = px - x0
+      c0 = r0 - dx * dx
+      if c0 > 0 && t0 < top top = t0 end
+      dx = px - x1
+      c1 = r1 - dx * dx
+      if c1 > 0 && t1 < top top = t1 end
+      if n > 2
+        dx = px - x2
+        c2 = r2 - dx * dx
+        if c2 > 0 && t2 < top top = t2 end
+      end
+      if n > 3
+        dx = px - x3
+        c3 = r3 - dx * dx
+        if c3 > 0 && t3 < top top = t3 end
+      end
+      if n > 4
+        dx = px - x4
+        c4 = r4 - dx * dx
+        if c4 > 0 && t4 < top top = t4 end
+      end
+      if n > 5
+        dx = px - x5
+        c5 = r5 - dx * dx
+        if c5 > 0 && t5 < top top = t5 end
+      end
+      if top < 0 top = 0 end
+
+      # wax resting at the bottom: a gently waving half-plane field
+      var s8 = int(floor8 + math.sin(x * 0.55 / k + t * 0.8 + drift) * 4 * k)
+
+      var y = top
+      var py = top * 8 + 4
+      while y < h
+        var f = 0
+        if y >= puddle_top
+          e = py - s8
+          if e >= 0
+            f = 4096
+          elif e > -band
+            q = ((bb - e * e) * bm) >> 16
+            f = q * q
+          end
+        end
+        if c0 > 0
+          e = py - y0
+          q = c0 - e * e
+          if q > 0
+            q = (q * i0) >> 16
+            f += q * q
+          end
+        end
+        if c1 > 0
+          e = py - y1
+          q = c1 - e * e
+          if q > 0
+            q = (q * i1) >> 16
+            f += q * q
+          end
+        end
+        if c2 > 0
+          e = py - y2
+          q = c2 - e * e
+          if q > 0
+            q = (q * i2) >> 16
+            f += q * q
+          end
+        end
+        if c3 > 0
+          e = py - y3
+          q = c3 - e * e
+          if q > 0
+            q = (q * i3) >> 16
+            f += q * q
+          end
+        end
+        if c4 > 0
+          e = py - y4
+          q = c4 - e * e
+          if q > 0
+            q = (q * i4) >> 16
+            f += q * q
+          end
+        end
+        if c5 > 0
+          e = py - y5
+          q = c5 - e * e
+          if q > 0
+            q = (q * i5) >> 16
+            f += q * q
+          end
+        end
+        if f >= 1280
+          if f < 2304
+            q = (f - 1280) >> 2
+            pixel(x, y, rgb(er + ((lr - er) * q >> 8), eg + ((lg - eg) * q >> 8), eb + ((lb - eb) * q >> 8)))
+          else
+            q = (f - 2304) >> 4
+            if q > 255 q = 255 end
+            pixel(x, y, rgb(lr + (hr * q >> 8), lg + (hg * q >> 8), lb + (hb * q >> 8)))
+          end
+        end
+        y += 1
+        py += 8
+      end
+      x += 1
+    end
+  end
+end
+
+return LavaLamp()

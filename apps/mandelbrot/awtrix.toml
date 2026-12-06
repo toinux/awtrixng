@@ -1,0 +1,10 @@
+[project]
+name = "mandelbrot"
+version = "1.0.0"
+
+[target]
+
+[[scripts]]
+name = "Mandelbrot"
+file = "src/mandelbrot.ax"
+create = true

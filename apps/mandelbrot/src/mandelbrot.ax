@@ -1,0 +1,247 @@
+# @name Mandelbrot
+# @desc Endless zoom into the Mandelbrot set, hopping between hand-picked spots
+# @author toinux@gmail.com
+# @version 1.0.0
+# @config sp slider "Zoom speed" min=1 max=9 default=5
+# @config pal select "Palette" options=classic,spectrum,ember,abyss,aurora,neon,gilded,moon default=classic
+
+import math
+
+# The set is rendered progressively within a per-frame time budget. Between finished images,
+# the last one is magnified toward the centre, so the zoom stays continuous however slow the
+# render is. The zoom stops at the float precision limit, fades out and moves to another spot.
+class Mandelbrot
+  var tx, ty, slot                  # zoom targets (boundary points) and the current one
+  var pal                           # 32 cyclic colours
+  var front, back, colmap, rowmap   # palette slots (255 = inside); display lookup per frame
+  var fscale, rscale, rpos, rmax    # scale of front; scale, progress and iteration cap of back
+  var rins, dark                    # inside pixels counted so far in back; inside share of front
+  var lsc, l0, lmin, rate           # log of units per pixel: now, start, floor; log units per s
+  var shown, fade, last_ms, clock, w, h, hx, hy
+
+  def init()
+    self.w = width()
+    self.h = height()
+    self.hx = (self.w - 1) / 2.0
+    self.hy = (self.h - 1) / 2.0
+    self.tx = [-0.743643887037151, -0.77568377, -0.10109636384562, 0.001643721971153,
+               0.360240443437614, -0.7746806106269039, 0.432539867562512]
+    self.ty = [0.131825904205330, 0.13646737, 0.95628651080914, -0.822467633298876,
+               -0.641313061064803, -0.1374168856037867, 0.226118675951765]
+
+    # Smallest e with 1 + e != 1: float on most builds, double elsewhere; the zoom adapts.
+    var e = 1.0
+    while 1.0 + e / 2 != 1.0
+      e = e / 2
+    end
+    self.l0 = math.log(3.2 / self.w)
+    self.lmin = math.log(e * 64)
+    var deep = math.log(1e-9)      # the targets are known to ~15 digits at best
+    if self.lmin < deep self.lmin = deep end
+    var factor = math.pow(2, (store.get("sp") - 5) / 4.0)
+    self.rate = (self.l0 - self.lmin) * factor / 30.0
+
+    self.build_palette(store.get("pal"))
+
+    var n = self.w * self.h
+    self.front = bytes()
+    self.back = bytes()
+    self.front.resize(n)
+    self.back.resize(n)
+    self.colmap = []
+    self.colmap.resize(self.w)
+    self.rowmap = []
+    self.rowmap.resize(self.h)
+    self.slot = self.rnd(size(self.tx))
+    self.clock = 0.0
+    self.last_ms = now_ms()
+    self.restart()
+  end
+
+  def rnd(n)
+    var v = math.rand() % n
+    return v < 0 ? -v : v
+  end
+
+  def restart()
+    self.lsc = self.l0
+    self.fscale = 0.0               # no finished image yet
+    self.rpos = 0
+    self.rins = 0
+    self.dark = 0.0
+    self.shown = 0.0
+    self.fade = 0.0
+  end
+
+  # Cyclic stops (the last blends back into the first). No stop is black: black means inside.
+  # Names stay clear of the device palettes, which a script cannot read.
+  def build_palette(name)
+    var stops = [0x000764, 0x206BCB, 0xEDFFFF, 0xFFAA00, 0x301000]   # classic, also the fallback
+    if name == "spectrum"
+      stops = nil
+    elif name == "ember"
+      stops = [0x200000, 0xA00000, 0xFF4000, 0xFFB000, 0xFFFFA0, 0xFFB000, 0xFF4000, 0xA00000]
+    elif name == "abyss"
+      stops = [0x000420, 0x002080, 0x0080D0, 0x60FFFF, 0x0080D0, 0x002080]
+    elif name == "aurora"
+      stops = [0x002010, 0x00A050, 0x40FFA0, 0x2060FF, 0x8020C0, 0x200840]
+    elif name == "neon"
+      stops = [0xFF00A0, 0x200020, 0x00FFFF, 0x002020]
+    elif name == "gilded"
+      stops = [0x180800, 0x804000, 0xFFB020, 0xFFF0C0, 0xFFB020, 0x804000]
+    elif name == "moon"
+      stops = [0x080810, 0x404860, 0xB0C0E0, 0xFFFFFF, 0xB0C0E0, 0x404860]
+    end
+    var base = []
+    var i = 0
+    while i < 32
+      if stops == nil
+        base.push(hsv(i * 360 / 32, 100, 100))
+      else
+        var ns = size(stops)
+        var p = i * ns / 32.0
+        var a = stops[int(p)]
+        var b = stops[(int(p) + 1) % ns]
+        var t = p - int(p)
+        base.push(rgb(int(((a >> 16) & 255) * (1 - t) + ((b >> 16) & 255) * t),
+                      int(((a >> 8) & 255) * (1 - t) + ((b >> 8) & 255) * t),
+                      int((a & 255) * (1 - t) + (b & 255) * t)))
+      end
+      i += 1
+    end
+    self.pal = base
+  end
+
+  # Advance the back image until the time budget runs out; swap when it is complete.
+  def render(deadline)
+    var w = self.w
+    var n = w * self.h
+    var p = self.rpos
+    if p == 0
+      self.rscale = math.exp(self.lsc)
+      var cap = 64 + int(80 * (self.l0 - self.lsc) / 2.302585)   # seahorse valley needs ~400 deep
+      if cap > 400 cap = 400 end
+      self.rmax = cap
+    end
+    var s = self.rscale
+    var maxit = self.rmax
+    var ins = self.rins
+    var work = 0
+    var buf = self.back
+    var cx = self.tx[self.slot]
+    var cy = self.ty[self.slot]
+    var hx = self.hx
+    var hy = self.hy
+    while p < n
+      var cr = cx + (p % w - hx) * s
+      var ci = cy + (p / w - hy) * s
+      var zr = cr
+      var zi = ci
+      var it = 0
+      while it < maxit
+        var zr2 = zr * zr
+        var zi2 = zi * zi
+        if zr2 + zi2 > 4 break end
+        zi = 2 * zr * zi + ci
+        zr = zr2 - zi2 + cr
+        it += 1
+      end
+      if it == maxit
+        buf[p] = 255
+        ins += 1
+      else
+        buf[p] = it & 31            # only the palette slot is kept
+      end
+      p += 1
+      work += it + 8
+      # time bounds a slow CPU; work bounds the VM instruction limit (200k) on a fast one
+      if work > 8000 || now_ms() >= deadline break end
+    end
+    if p >= n
+      self.back = self.front
+      self.front = buf
+      self.fscale = s
+      self.dark = ins * 1.0 / n
+      ins = 0
+      p = 0
+    end
+    self.rpos = p
+    self.rins = ins
+  end
+
+  def draw()
+    var now = now_ms()
+    var dt = (now - self.last_ms) / 1000.0
+    self.last_ms = now
+    if dt > 0.1 dt = 0.1 end
+    self.clock += dt
+
+    self.render(now + 18)
+    clear()
+    var fs = self.fscale
+    if fs == 0 return end           # first image of this spot still rendering
+
+    self.shown += dt
+    var s = math.exp(self.lsc)
+    if self.lsc > self.lmin
+      if fs / s < 2                 # never outrun the renderer by more than 2x magnification
+        self.lsc -= self.rate * (1 + 2 * self.dark) * dt   # hurry through the black interior
+        if self.lsc < self.lmin self.lsc = self.lmin end
+      end
+    else
+      self.fade += dt
+      if self.fade >= 0.5
+        self.slot = (self.slot + 1 + self.rnd(size(self.tx) - 1)) % size(self.tx)
+        self.restart()
+        return
+      end
+    end
+
+    var lv = self.shown * 2
+    var out = (0.5 - self.fade) * 2
+    if out < lv lv = out end
+    if lv <= 0 return end
+    var dim = lv < 1 ? lv * lv : 1.0
+
+    var w = self.w
+    var h = self.h
+    var k = s / fs
+    var hx = self.hx
+    var hy = self.hy
+    var colmap = self.colmap
+    var rowmap = self.rowmap
+    var x = 0
+    while x < w
+      colmap[x] = int(hx + (x - hx) * k + 0.5)
+      x += 1
+    end
+    var y = 0
+    while y < h
+      rowmap[y] = int(hy + (y - hy) * k + 0.5) * w
+      y += 1
+    end
+
+    var front = self.front
+    var pal = self.pal
+    var off = int(self.clock * 10)
+    y = 0
+    while y < h
+      var row = rowmap[y]
+      x = 0
+      while x < w
+        var v = front[row + colmap[x]]
+        if v != 255
+          var c = pal[(v + off) & 31]
+          if dim < 1
+            c = rgb(int(((c >> 16) & 255) * dim), int(((c >> 8) & 255) * dim), int((c & 255) * dim))
+          end
+          pixel(x, y, c)
+        end
+        x += 1
+      end
+      y += 1
+    end
+  end
+end
+
+return Mandelbrot()

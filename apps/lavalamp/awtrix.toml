@@ -1,0 +1,10 @@
+[project]
+name = "lavalamp"
+version = "1.0.0"
+
+[target]
+
+[[scripts]]
+name = "LavaLamp"
+file = "src/lavalamp.ax"
+create = true
