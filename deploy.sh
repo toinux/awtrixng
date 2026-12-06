@@ -90,11 +90,23 @@ fi
 
 printf 'Deploying %s from %s to %s with awtrix-cli.\n' "$APP_NAME" "$SOURCE" "$AWTRIX_TARGET"
 
+MODE=--create
 if [ "$FORCE" = yes ]; then
   printf 'Unconditional replacement enabled; concurrent remote edits will not be protected.\n' >&2
-  exec awtrix-cli --target "$AWTRIX_TARGET" --json script deploy "$APP_NAME" \
-    --file "$SOURCE" --minify --force --verify-secs 10
+  MODE=--force
 fi
 
-exec awtrix-cli --target "$AWTRIX_TARGET" --json script deploy "$APP_NAME" \
-  --file "$SOURCE" --minify --create --verify-secs 10
+awtrix-cli --target "$AWTRIX_TARGET" --json script deploy "$APP_NAME" \
+  --file "$SOURCE" --minify "$MODE" --verify-secs 10
+
+# Prove the device now holds this source: compare its bytes with a fresh local minification.
+TMP=$(mktemp -d)
+trap 'rm -rf "$TMP"' EXIT
+cp "$SOURCE" "$TMP/source.ax"
+awtrix-cli minify "$TMP/source.ax" >/dev/null
+awtrix-cli --target "$AWTRIX_TARGET" script get "$APP_NAME" >"$TMP/installed.ax"
+if ! cmp -s "$TMP/source.min.ax" "$TMP/installed.ax"; then
+  printf 'Installed source of %s differs from %s.\n' "$APP_NAME" "$SOURCE" >&2
+  exit 1
+fi
+printf 'Installed source matches %s.\n' "$SOURCE" >&2

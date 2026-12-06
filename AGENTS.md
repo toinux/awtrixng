@@ -8,7 +8,7 @@
 
 - Independent AWTRIX NG apps live in `apps/<app>/`, each with an `awtrix.toml` and Berry source at `src/<app>.ax`.
 - Root-level `<app>.ax` paths are compatibility symlinks for legacy callers. `deploy.sh` now reads the project source directly and delegates minification and upload to `awtrix-cli`.
-- No local Berry interpreter or automated Berry compile suite is available. GitHub Actions publishes releases; Python tools exercise the physical display. The device is the compiler.
+- **Simulator:** `tools/sim.sh <app>...` compiles and runs apps in the headless AWTRIX NG engine (`awtrix-linux`) at 32×8 and 52×16 (`--size WxH` for others) and fails on any runtime error. Run it after every `.ax` change, before the device; it is the only way to test other panel sizes. It shares the ESP32 instruction limit but not its CPU speed: frame rate and heap still need the device.
 - Each source has its own semver `# @version`. Releases are independent per app via `<app>-vX.Y.Z` tags (e.g., `anothertime-v1.4.0`). The workflow validates the tag against the source header and publishes that app's minified asset.
 - When bumping a source version, update `# @version`, the README script table and relevant user-facing descriptions. Stable tags must match the source version; prerelease tags may add a suffix (for example, `tesla-v1.6.0-rc.1`).
 - `project.version` is required manifest metadata; release versions come from the source `# @version` and tag.
@@ -24,9 +24,9 @@
 
 - **Minify a source:**
   ```sh
-  awtrix-cli minify apps/anothertime/src/anothertime.ax
+  awtrix-cli minify --force apps/anothertime/src/anothertime.ax
   ```
-  - `awtrix-cli minify` writes `anothertime.min.ax` beside the source without changing it. `*.min.ax` are generated artifacts — never commit them (see `.gitignore`).
+  - `awtrix-cli minify` writes `anothertime.min.ax` beside the source without changing it; without `--force` it fails with `OUTPUT_EXISTS` when that file already exists. `*.min.ax` are generated artifacts — never commit them (see `.gitignore`).
 
 - **Deploy (local development):**
   ```sh
@@ -41,7 +41,7 @@
   - GitHub Actions downloads checksum-verified awtrix-cli v0.3.1, minifies only the tagged app, verifies the source version, generates release notes since its previous app tag, and publishes a `<app>-<version>.ax` asset.
   - Review the pinned awtrix-cli version periodically and update it deliberately. Release publishing requires job-level `contents: write`.
 
-- **Validate release automation without publishing:** push to a `feature/**` branch or open a pull request to `main`. `.github/workflows/release-validation.yml` validates every project and its stable/prerelease tag forms, minifies each script with the pinned CLI, and uploads downloadable `.ax` candidates for 7 days. It has read-only repository permission and does not create a GitHub Release; it cannot verify Berry compilation on the device.
+- **Validate release automation without publishing:** push to a `feature/**` branch or open a pull request to `main`. `.github/workflows/release-validation.yml` validates every project and its stable/prerelease tag forms, minifies each script with the pinned CLI, uploads downloadable `.ax` candidates for 7 days, then runs every app through `tools/sim.sh`. It has read-only repository permission and does not create a GitHub Release.
 
 - **Verify an install:** a successful HTTP status alone does not establish Berry compilation. Select the app, then observe runtime state and capture the framebuffer with the CLI:
   ```sh
@@ -51,11 +51,13 @@
   ```
   - For authenticated devices, configure the CLI profile or set `AWTRIX_USERNAME` and `AWTRIX_PASSWORD`.
   - Check that `start_verified` is `true` and `runtime_error` is `null`. A saved app config overrides source-header defaults. Inspect the capture to confirm the intended display.
+  - The rotation moves on after ~7 s: run `apps select` before each capture. `script verify` windows under 3 s can report `SCRIPT_NOT_RUNNING` for a healthy script.
+  - For a capture series, `tools/capture-sheet.py -o sheet.png <png>...` builds one enlarged sheet and prints lit/black/peak per frame.
 
 ## Refactoring safely
 
 - Before a rename/restructure, minify a baseline with `awtrix-cli`, edit, minify again and compare.
-- Run `awtrix-cli minify` after every `.ax` edit. Successful minification does **not** establish valid Berry syntax. Compilation is verified only by the device's `error: null`, followed by runtime and framebuffer checks.
+- Run `awtrix-cli minify --force` after every `.ax` edit. Successful minification does **not** establish valid Berry syntax; `tools/sim.sh` establishes compilation and runtime health, the device then confirms frame rate, heap and the framebuffer.
 
 ## Minifier constraints
 
@@ -74,6 +76,7 @@
 
 ## Troubleshooting references
 
+- **Performance:** Read `docs/agents/berry-performance.md` before writing a per-pixel render loop or promising a frame rate.
 - **Tesla:** Read `docs/agents/tesla-mqtt.md` for missing TeslaMate values, subscription changes or display mockups.
 
 ## Setup
