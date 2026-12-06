@@ -13,6 +13,8 @@ These scripts run directly on the device and join the app rotation. Clock and on
 | **[Anothertime](#anothertime)** | Always-on time display with rotating widgets (date, temperature, humidity, battery) and a week indicator | 1.4.0 |
 | **[Tesla](#tesla)** | TeslaMate battery level, charging power and animated plug | 1.6.0 |
 | **[Quotagent](#quotagent)** | One or two usage quotas with countdowns and pace markers over MQTT | 1.0.0 |
+| **[LavaLamp](apps/lavalamp/src/lavalamp.ax)** | Ambient lava lamp: wax blobs heat, rise, merge and sink at up to 40 fps | 1.0.0 |
+| **[Mandelbrot](apps/mandelbrot/src/mandelbrot.ax)** | Endless Mandelbrot zoom (×12 000 on float32) hopping between seven hand-picked spots, with cycling colours | 1.0.0 |
 
 ---
 
@@ -113,7 +115,7 @@ For deployment, copy `.env.example` to `.env`, set `AWTRIX_IP`, and set optional
 
 ```bash
 # minify: creates apps/anothertime/src/anothertime.min.ax beside the source
-awtrix-cli minify apps/anothertime/src/anothertime.ax
+awtrix-cli minify --force apps/anothertime/src/anothertime.ax
 
 # create an app on the configured device (create-only)
 ./deploy.sh anothertime
@@ -122,7 +124,16 @@ awtrix-cli minify apps/anothertime/src/anothertime.ax
 ./deploy.sh tesla --force
 ```
 
-Successful minification does not verify Berry syntax. A script that fails to compile still installs — require `"error": null` in the upload reply, then capture the running app to check its display. The minifier's field-renaming constraints are documented in [`AGENTS.md`](AGENTS.md#minifier-constraints).
+Successful minification does not verify Berry syntax. Before touching the device, run apps in the headless AWTRIX NG simulator; the first run builds it (C++17, CMake, OpenSSL, liblzma and libjpeg-turbo headers, Python venv) into `~/.cache/awtrix-ng-sim`:
+
+```bash
+# 30 s per app at 32×8 (TC001) and 52×16 (TC002); fails on any runtime error
+tools/sim.sh mandelbrot lavalamp
+tools/sim.sh --size 64x8 --secs 60 --capture-dir /tmp/sim mandelbrot
+tools/capture-sheet.py -o /tmp/sim/sheet.png /tmp/sim/*.png
+```
+
+A script that fails to compile still installs — require `"error": null` in the upload reply, then capture the running app to check its display. `deploy.sh` also checks that the device now holds the deployed source. The minifier's field-renaming constraints are documented in [`AGENTS.md`](AGENTS.md#minifier-constraints).
 
 ### Agent setup
 
