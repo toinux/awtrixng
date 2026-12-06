@@ -18,6 +18,7 @@ tools/hub-gif.sh --size 32x8 <app>                  # 32x8 extra picture
 
 - Upload GIFs at native panel size. The Hub draws native-size images inside its own LED mockup ("On an AWTRIX display"), so an upscaled or LED-styled GIF looks worse there.
 - The Hub rejects GIFs longer than 10 s or larger than 8 MB.
+- `--config '{"pal":"ember"}'` applies `@config` values before recording, e.g. one GIF per palette. The simulator's random sequence repeats run after run, so vary `--warmup` (e.g. 4, 37, 70…) to catch different moments.
 - The 52x16 GIF goes in as the cover because it shows more of the animation; the 32x8 one goes in as an extra picture.
 - Look at a few frames before uploading: the animation should be settled, with no transition or other app on screen. `hub-gif.sh` fails if another app took the screen.
 - The browser can only upload from under `/tmp`. Copy the minified file there as `<app>.ax`, because the upload button only accepts `.ax`, `.xml`, `.json` and `.yaml`.

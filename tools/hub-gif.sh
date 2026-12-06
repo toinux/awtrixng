@@ -6,6 +6,7 @@
 #   --secs    recorded length; AWTRIX Hub rejects GIFs over 10 s (default: 9)
 #   --warmup  seconds to let the animation settle before recording (default: 4)
 #   --out     output GIF (default: <app>-<size>.gif in the current directory)
+#   --config  JSON object of @config values to apply before recording, e.g. '{"pal":"ember"}'
 #
 # Needs the simulator built by tools/sim.sh, awtrix-cli and ffmpeg. Frames are grabbed at ~10 fps;
 # the GIF stays at panel resolution because the Hub draws native-size covers in an LED mockup.
@@ -19,7 +20,7 @@ SRC="$CACHE/src-$VERSION"
 BIN="$SRC/.pio/linux/awtrix-linux"
 
 usage() {
-  sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//' >&2
+  sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' >&2
   exit 2
 }
 
@@ -27,6 +28,7 @@ SIZE=52x16
 SECS=9
 WARMUP=4
 OUT=
+CONFIG=
 APP=
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -34,6 +36,7 @@ while [ "$#" -gt 0 ]; do
     --secs) SECS=${2:?--secs needs a number}; shift 2 ;;
     --warmup) WARMUP=${2:?--warmup needs a number}; shift 2 ;;
     --out) OUT=${2:?--out needs a path}; shift 2 ;;
+    --config) CONFIG=${2:?--config needs a JSON object}; shift 2 ;;
     -h|--help) usage ;;
     -*) printf 'Unknown option: %s\n' "$1" >&2; usage ;;
     *) APP=$1; shift ;;
@@ -63,6 +66,7 @@ for _ in $(seq 1 50); do curl -sf -o /dev/null "$TARGET/api/v1/device" && break;
 
 "$CLI" --target "$TARGET" --json script deploy "$NAME" --file "$SOURCE" --minify --create \
   --verify-secs 2 >/dev/null
+[ -z "$CONFIG" ] || "$CLI" --target "$TARGET" --json script config-put "$NAME" --values "$CONFIG" >/dev/null
 # awtrix-cli settings patch does not know autoTransition: patch the API directly so the
 # rotation never cuts into the recording.
 curl -sf -X PATCH -H 'Content-Type: application/json' \
