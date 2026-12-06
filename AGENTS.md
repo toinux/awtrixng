@@ -77,6 +77,7 @@
 ## Troubleshooting references
 
 - **Performance:** Read `docs/agents/berry-performance.md` before writing a per-pixel render loop or promising a frame rate.
+- **AWTRIX Hub:** Read `docs/agents/awtrix-hub-publishing.md` before sharing an app on awtrix.de or recording its preview GIF.
 - **Tesla:** Read `docs/agents/tesla-mqtt.md` for missing TeslaMate values, subscription changes or display mockups.
 
 ## Setup
