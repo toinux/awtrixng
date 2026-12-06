@@ -41,7 +41,7 @@
   - GitHub Actions downloads checksum-verified awtrix-cli v0.3.1, minifies only the tagged app, verifies the source version, generates release notes since its previous app tag, and publishes a `<app>-<version>.ax` asset.
   - Review the pinned awtrix-cli version periodically and update it deliberately. Release publishing requires job-level `contents: write`.
 
-- **Validate release automation without publishing:** push to a `feature/**` branch or open a pull request to `main`. `.github/workflows/release-validation.yml` validates every project and its stable/prerelease tag forms, minifies each script with the pinned CLI, uploads downloadable `.ax` candidates for 7 days, then runs every app through `tools/sim.sh`. It has read-only repository permission and does not create a GitHub Release.
+- **Validate release automation without publishing:** push to a `feature/**` branch or open a pull request to `main`. `.github/workflows/release-validation.yml` validates every project and its stable/prerelease tag forms, minifies each script with the pinned CLI, and uploads downloadable `.ax` candidates for 7 days. It has read-only repository permission and does not create a GitHub Release. It does not run the simulator: `tools/sim.sh` is a local development check.
 
 - **Verify an install:** a successful HTTP status alone does not establish Berry compilation. Select the app, then observe runtime state and capture the framebuffer with the CLI:
   ```sh

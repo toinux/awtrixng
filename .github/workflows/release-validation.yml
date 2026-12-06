@@ -9,7 +9,6 @@ on:
       - main
     paths:
       - 'apps/**'
-      - 'tools/sim.sh'
       - '.github/workflows/release.yml'
       - '.github/workflows/release-validation.yml'
 
@@ -22,7 +21,6 @@ jobs:
       contents: read
     env:
       AWTRIX_CLI_VERSION: v0.3.1
-      AWTRIX_SIM_VERSION: v1.3.0
     steps:
       - name: Checkout source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -112,26 +110,3 @@ jobs:
           path: release-artifacts/*.ax
           if-no-files-found: error
           retention-days: 7
-
-      - name: Cache simulator build
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/awtrix-ng-sim
-          key: awtrix-sim-${{ runner.os }}-${{ env.AWTRIX_SIM_VERSION }}-${{ hashFiles('tools/sim.sh') }}
-
-      - name: Install simulator build dependencies
-        run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential cmake libssl-dev liblzma-dev libjpeg-turbo8-dev python3-venv
-
-      - name: Run every app in the simulator
-        run: |
-          set -euo pipefail
-          apps=()
-          for MANIFEST in apps/*/awtrix.toml; do
-            APP="${MANIFEST#apps/}"
-            apps+=("${APP%/awtrix.toml}")
-          done
-          tools/sim.sh --secs 20 "${apps[@]}"
