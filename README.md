@@ -11,7 +11,7 @@ These scripts run directly on the device and join the app rotation. Clock and on
 | Script | Description | Version |
 |--------|-------------|---------|
 | **[Anothertime](#anothertime)** | Always-on time display with rotating widgets (date, temperature, humidity, battery) and a week indicator | 1.4.0 |
-| **[OmaClock](#omaclock)** | Full-panel Omarchy-inspired clock with preset and custom palettes, digit styles and separator animation | 1.4.0 |
+| **[OmaClock](#omaclock)** | Full-panel Omarchy-inspired clock with custom palettes and animated background pixels | 1.5.0 |
 | **[Tesla](#tesla)** | TeslaMate battery level, charging power and animated plug | 1.6.0 |
 | **[Quotagent](#quotagent)** | One or two usage quotas with countdowns and pace markers over MQTT | 1.0.0 |
 | **[LavaLamp](apps/lavalamp/src/lavalamp.ax)** | Ambient lava lamp: wax blobs heat, rise, merge and sink at up to 40 fps | 1.0.0 |
@@ -32,8 +32,12 @@ Open the OmaClock settings in AWTRIX to combine:
 | Digit shape | **Rounded**, Square |
 | Digit animation | **Scroll**, Fade, None |
 | Separator animation | Blink, **Fade**, None |
+| Background pixels | **On**, Off |
+| Background pixel color | **`#9ECE6A`**, or any custom color |
 
 **Relief** lights the top and left edges of each digit and shades the bottom and right edges. Choose **Custom** to build a palette from **Custom highlight** (the light band or lit edges) and **Custom accent** (the main color). All three styles work with the custom palette; **Solid** uses the accent alone.
+
+Background pixels fade in and out behind the time. Their color is independent of the digit theme.
 
 When upgrading, a saved **Chrome** style falls back to **Gradient**; choose **Relief** in the app settings to try the new effect. Saved **Gruvbox** and **Matte Black** themes fall back to **Omarchy Original**.
 

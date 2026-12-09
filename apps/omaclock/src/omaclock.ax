@@ -1,6 +1,6 @@
 # @name OmaClock
 # @desc Full-panel clock with Omarchy palettes
-# @version 1.4.0
+# @version 1.5.0
 # @config theme select "Theme" default="Omarchy Original" options="Omarchy Original,Tokyo Night,Hackerman,Retro 82,Catppuccin,Lupine,Flexoki Light,Custom"
 # @config custom_highlight color "Custom highlight" default=#F5D2A0
 # @config custom_accent color "Custom accent" default=#E9910E
@@ -8,6 +8,8 @@
 # @config shape select "Digit shape" default=Rounded options=Rounded,Square
 # @config animation select "Digit animation" default=Scroll options=Scroll,Fade,None
 # @config separator select "Separator animation" default=Fade options=Blink,Fade,None
+# @config background bool "Background pixels" default=true
+# @config background_color color "Background pixel color" default=#9ECE6A
 
 import math
 
@@ -15,6 +17,7 @@ class OmaClock
   var panel_height, digit_x, colon_x
   var glyphs, colors, animation, separator, transition_ms
   var last_epoch, displayed_time, transition_from
+  var background_color
 
   def mix(base_color, target_color, percent)
     var red = (((base_color >> 16) & 255) * (100 - percent) + ((target_color >> 16) & 255) * percent) / 100
@@ -173,6 +176,37 @@ class OmaClock
     var style = store.get("style")
     self.colors = self.palette(store.get("theme"), style)
     self.build_glyphs(store.get("shape") == "Square", digit_width, colon_width, style == "Relief")
+    self.background_color = store.get("background") ? store.get("background_color") : 0
+  end
+
+  def draw_background(time_ms)
+    var panel_width = width()
+    var panel_height = self.panel_height
+    var count = (panel_width * panel_height + 63) / 64
+    var group = 0
+    while group < 16
+      var period = 1900 + group * 290
+      var wave = math.cos(2 * math.pi * (real(time_ms % period) / period + group * 0.37))
+      if wave > 0
+        var color = self.mix(0, self.background_color, int(wave * wave * (group < 8 ? 38 : 19)))
+        # Regenerate stable positions from the group seed instead of keeping a pixel buffer.
+        var seed = 1939 + group * 4001
+        var index = 0
+        while color != 0 && index < count
+          seed = (seed * 25173 + 13849) & 65535
+          var x = (seed >> 8) % panel_width
+          var y = seed % panel_height
+          if group < 4
+            x = x < panel_width / 2 ? x / 3 : (2 * panel_width + x - 1) / 3
+          elif group < 8
+            y = panel_height - 1 - y / 3
+          end
+          pixel(x, y, color)
+          index += 1
+        end
+      end
+      group += 1
+    end
   end
 
   def draw_glyph(x, digit, offset, brightness)
@@ -229,24 +263,25 @@ class OmaClock
     if epoch >= 0 && (animation == "Blink" || animation == "Fade")
       var phase = epoch % 2000
       if phase < 1000
-        return
-      end
-      if animation == "Fade"
+        brightness = 0
+      elif animation == "Fade"
         var fraction = (phase - 1000) / 1000.0
         brightness = int((1 - math.cos(2 * math.pi * fraction)) * 50 + 0.5)
-        if brightness == 0
-          return
-        end
       end
     end
 
-    var colon = 11
-    self.draw_glyph(self.colon_x, colon, 0, brightness)
+    if brightness > 0 || self.background_color != 0
+      var colon = 11
+      self.draw_glyph(self.colon_x, colon, 0, brightness)
+    end
   end
 
   def draw()
     clear()
     var epoch = epoch_ms()
+    if self.background_color != 0
+      self.draw_background(epoch >= 0 ? epoch : now_ms())
+    end
     self.draw_separator(epoch)
     var hours = hour()
     var minutes = minute()
