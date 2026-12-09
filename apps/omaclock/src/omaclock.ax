@@ -8,7 +8,8 @@
 
 class OmaClock
   var panel_height, digit_x, colon_x, colon_width
-  var glyphs, bands, animation
+  var glyphs, bands, animation, transition_ms
+  var last_epoch, displayed_time, transition_from
 
   def mix(base_color, target_color, percent)
     var red = (((base_color >> 16) & 255) * (100 - percent) + ((target_color >> 16) & 255) * percent) / 100
@@ -117,6 +118,10 @@ class OmaClock
     var digit_width = (panel_width - self.colon_width - 4 * gap) / 4
     self.digit_x = [0, digit_width + gap, panel_width - 2 * digit_width - gap, panel_width - digit_width]
     self.animation = store.get("animation")
+    self.transition_ms = 500
+    self.last_epoch = -1
+    self.displayed_time = 0
+    self.transition_from = 0
     self.bands = self.palette(store.get("theme"), store.get("style"))
     self.build_glyphs(store.get("shape") == "Square", digit_width)
   end
@@ -147,52 +152,73 @@ class OmaClock
   end
 
   def draw_digit(x, digit, previous, phase)
-    if digit == previous
-      self.draw_glyph(x, digit, 0, 100)
-    elif self.animation == "Scroll"
-      var offset = phase * self.panel_height / 500
-      self.draw_glyph(x, previous, offset, 100)
-      self.draw_glyph(x, digit, offset - self.panel_height, 100)
-    elif phase < 250
-      self.draw_glyph(x, previous, 0, 100 - phase * 100 / 250)
-    else
-      self.draw_glyph(x, digit, 0, (phase - 250) * 100 / 250)
+    var duration = self.transition_ms
+    if digit != previous && phase < duration
+      if self.animation == "Scroll"
+        var offset = phase * self.panel_height / duration
+        self.draw_glyph(x, previous, offset, 100)
+        self.draw_glyph(x, digit, offset - self.panel_height, 100)
+        return
+      elif self.animation == "Fade"
+        var midpoint = duration / 2
+        if phase < midpoint
+          self.draw_glyph(x, previous, 0, 100 - phase * 100 / midpoint)
+        else
+          self.draw_glyph(x, digit, 0, (phase - midpoint) * 100 / midpoint)
+        end
+        return
+      end
     end
+    self.draw_glyph(x, digit, 0, 100)
   end
 
   def draw()
     clear()
     var panel_height = self.panel_height
-    for y : 0 .. panel_height - 1
+    var colon_x = self.colon_x
+    var colon_width = self.colon_width
+    var bands = self.bands
+    var y = 0
+    while y < panel_height
       var row = y * 8 / panel_height
       if row == 2 || row == 3 || row == 5 || row == 6
-        rect_fill(self.colon_x, y, self.colon_width, 1, self.bands[row])
+        rect_fill(colon_x, y, colon_width, 1, bands[row])
       end
+      y += 1
     end
 
     var hours = hour()
     var minutes = minute()
     var epoch = epoch_ms()
+    var digit_x = self.digit_x
     if hours < 0 || minutes < 0 || epoch < 0
-      for x : self.digit_x
-        self.draw_glyph(x, 10, 0, 100)
+      self.last_epoch = -1
+      var dash = 10
+      var digit_index = 0
+      while digit_index < size(digit_x)
+        self.draw_glyph(digit_x[digit_index], dash, 0, 100)
+        digit_index += 1
       end
       return
     end
 
-    var previous_hour = hours
-    var previous_minute = minutes
-    var phase = epoch % 60000
-    if phase < 500 && (self.animation == "Scroll" || self.animation == "Fade")
-      previous_minute = (minutes + 59) % 60
-      if minutes == 0
-        previous_hour = (hours + 23) % 24
-      end
+    # Animate from the last visible time, including across daylight-saving changes.
+    var time_of_day = hours * 60 + minutes
+    var frame_gap = epoch - self.last_epoch
+    if self.last_epoch < 0 || frame_gap < 0 || frame_gap > 1000
+      self.transition_from = time_of_day
+    elif time_of_day != self.displayed_time
+      self.transition_from = self.displayed_time
     end
-    self.draw_digit(self.digit_x[0], hours / 10, previous_hour / 10, phase)
-    self.draw_digit(self.digit_x[1], hours % 10, previous_hour % 10, phase)
-    self.draw_digit(self.digit_x[2], minutes / 10, previous_minute / 10, phase)
-    self.draw_digit(self.digit_x[3], minutes % 10, previous_minute % 10, phase)
+    self.last_epoch = epoch
+    self.displayed_time = time_of_day
+    var previous_hour = self.transition_from / 60
+    var previous_minute = self.transition_from % 60
+    var phase = epoch % 60000
+    self.draw_digit(digit_x[0], hours / 10, previous_hour / 10, phase)
+    self.draw_digit(digit_x[1], hours % 10, previous_hour % 10, phase)
+    self.draw_digit(digit_x[2], minutes / 10, previous_minute / 10, phase)
+    self.draw_digit(digit_x[3], minutes % 10, previous_minute % 10, phase)
   end
 end
 
