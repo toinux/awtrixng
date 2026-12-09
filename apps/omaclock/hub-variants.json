@@ -1,0 +1,11 @@
+[
+  {"name": "01-original-gradient-scroll", "time": "09:59", "config": {"theme": "Omarchy Original", "style": "Gradient", "animation": "Scroll"}},
+  {"name": "02-tokyo-relief-fade", "time": "23:59", "config": {"theme": "Tokyo Night", "style": "Relief", "animation": "Fade"}},
+  {"name": "03-hackerman-square-scroll", "time": "19:59", "config": {"theme": "Hackerman", "style": "Gradient", "shape": "Square", "animation": "Scroll", "background_color": "#00FF9C"}},
+  {"name": "04-retro82-relief-scroll", "time": "07:45", "config": {"theme": "Retro 82", "style": "Relief", "animation": "Scroll"}},
+  {"name": "05-catppuccin-gradient-fade", "time": "21:09", "config": {"theme": "Catppuccin", "style": "Gradient", "animation": "Fade", "separator": "Blink"}},
+  {"name": "06-lupine-relief-scroll", "time": "16:29", "config": {"theme": "Lupine", "style": "Relief", "shape": "Square", "animation": "Scroll", "background": false}},
+  {"name": "07-flexoki-solid-fade", "time": "11:58", "config": {"theme": "Flexoki Light", "style": "Solid", "animation": "Fade"}},
+  {"name": "08-custom-relief-scroll", "time": "18:59", "config": {"theme": "Custom", "custom_highlight": "#A0E8F5", "custom_accent": "#0E7BE9", "style": "Relief", "animation": "Scroll", "background_color": "#F7768E"}},
+  {"name": "09-lupine-relief-scroll-green", "time": "18:59", "config": {"theme": "Lupine", "style": "Relief", "animation": "Scroll", "background_color": "#00FF9C"}}
+]
