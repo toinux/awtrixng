@@ -19,7 +19,6 @@ These scripts run directly on the device and join the app rotation. Clock and on
 
 ---
 
-## Anothertime
 ## OmaClock
 
 [`omaclock.ax`](apps/omaclock/src/omaclock.ax) displays local 24-hour time across the 32×8 and 52×16 panels. The colon stays fixed and only changing digits animate, for 500 ms at the start of the minute.
@@ -37,6 +36,7 @@ The six desktop-inspired palettes use colors from [Omarchy v4.6.0](https://githu
 
 ---
 
+## Anothertime
 
 A refined clock face that keeps the time visible at all times while cycling through additional information on the side.
 
