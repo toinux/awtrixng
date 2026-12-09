@@ -35,6 +35,8 @@ Open the OmaClock settings in AWTRIX to combine:
 
 **Relief** lights the top and left edges of each digit and shades the bottom and right edges. Choose **Custom** to build a palette from **Custom highlight** (the light band or lit edges) and **Custom accent** (the main color). All three styles work with the custom palette; **Solid** uses the accent alone.
 
+When upgrading, a saved **Chrome** style falls back to **Gradient**; choose **Relief** in the app settings to try the new effect. Saved **Gruvbox** and **Matte Black** themes fall back to **Omarchy Original**.
+
 The six desktop-inspired palettes use colors from [Omarchy v4.6.0](https://github.com/omacom/omarchy/tree/v4.6.0/themes). Install with `./deploy.sh omaclock`.
 
 ---
