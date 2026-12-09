@@ -11,7 +11,7 @@ These scripts run directly on the device and join the app rotation. Clock and on
 | Script | Description | Version |
 |--------|-------------|---------|
 | **[Anothertime](#anothertime)** | Always-on time display with rotating widgets (date, temperature, humidity, battery) and a week indicator | 1.4.0 |
-| **[OmaClock](#omaclock)** | Full-panel Omarchy-inspired clock with selectable palettes, digit styles and minute transitions | 1.0.0 |
+| **[OmaClock](#omaclock)** | Full-panel Omarchy-inspired clock with preset and custom palettes, digit styles and separator animation | 1.4.0 |
 | **[Tesla](#tesla)** | TeslaMate battery level, charging power and animated plug | 1.6.0 |
 | **[Quotagent](#quotagent)** | One or two usage quotas with countdowns and pace markers over MQTT | 1.0.0 |
 | **[LavaLamp](apps/lavalamp/src/lavalamp.ax)** | Ambient lava lamp: wax blobs heat, rise, merge and sink at up to 40 fps | 1.0.0 |
@@ -21,16 +21,19 @@ These scripts run directly on the device and join the app rotation. Clock and on
 
 ## OmaClock
 
-[`omaclock.ax`](apps/omaclock/src/omaclock.ax) displays local 24-hour time across the 32×8 and 52×16 panels. The colon stays fixed and only changing digits animate, for 500 ms at the start of the minute.
+[`omaclock.ax`](apps/omaclock/src/omaclock.ax) displays local 24-hour time across the 32×8 and 52×16 panels. Only changing digits animate at the start of the minute, for 500 ms. Scroll leaves two blank pixel rows between the outgoing and incoming digits. Separately, the colon can blink, fade in and out every other second like Anothertime, or stay lit.
 
 Open the OmaClock settings in AWTRIX to combine:
 
 | Setting | Options (default in bold) |
 |---|---|
-| Theme | **Omarchy Original**, Tokyo Night, Hackerman, Gruvbox, Catppuccin, Matte Black, Flexoki Light |
-| Digit style | **Gradient**, Chrome, Solid |
+| Theme | **Omarchy Original**, Tokyo Night, Hackerman, Retro 82, Catppuccin, Lupine, Flexoki Light, Custom |
+| Digit style | **Gradient**, Relief, Solid |
 | Digit shape | **Rounded**, Square |
 | Digit animation | **Scroll**, Fade, None |
+| Separator animation | Blink, **Fade**, None |
+
+**Relief** lights the top and left edges of each digit and shades the bottom and right edges. Choose **Custom** to build a palette from **Custom highlight** (the light band or lit edges) and **Custom accent** (the main color). All three styles work with the custom palette; **Solid** uses the accent alone.
 
 The six desktop-inspired palettes use colors from [Omarchy v4.6.0](https://github.com/omacom/omarchy/tree/v4.6.0/themes). Install with `./deploy.sh omaclock`.
 
