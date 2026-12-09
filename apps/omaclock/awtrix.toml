@@ -1,0 +1,10 @@
+[project]
+name = "omaclock"
+version = "1.0.0"
+
+[target]
+
+[[scripts]]
+name = "OmaClock"
+file = "src/omaclock.ax"
+create = true

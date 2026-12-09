@@ -1,0 +1,199 @@
+# @name OmaClock
+# @desc Full-panel clock with Omarchy palettes
+# @version 1.0.0
+# @config theme select "Theme" default="Omarchy Original" options="Omarchy Original,Tokyo Night,Hackerman,Gruvbox,Catppuccin,Matte Black,Flexoki Light"
+# @config style select "Digit style" default=Gradient options=Gradient,Chrome,Solid
+# @config shape select "Digit shape" default=Rounded options=Rounded,Square
+# @config animation select "Digit animation" default=Scroll options=Scroll,Fade,None
+
+class OmaClock
+  var panel_height, digit_x, colon_x, colon_width
+  var glyphs, bands, animation
+
+  def mix(base_color, target_color, percent)
+    var red = (((base_color >> 16) & 255) * (100 - percent) + ((target_color >> 16) & 255) * percent) / 100
+    var green = (((base_color >> 8) & 255) * (100 - percent) + ((target_color >> 8) & 255) * percent) / 100
+    var blue = ((base_color & 255) * (100 - percent) + (target_color & 255) * percent) / 100
+    return rgb(red, green, blue)
+  end
+
+  def palette(theme, style)
+    # Highlight and accent from Omarchy's palettes, against unlit LEDs.
+    var themes = {
+      "Tokyo Night": [0xC0CAF5, 0x7AA2F7],
+      "Hackerman": [0xDDF7FF, 0x82FB9C],
+      "Gruvbox": [0xD4BE98, 0xD8A657],
+      "Catppuccin": [0xCDD6F4, 0xCBA6F7],
+      "Matte Black": [0xBEBEBE, 0xE68E0D],
+      "Flexoki Light": [0xFFFCF0, 0x205EA6]
+    }
+    var original = !themes.contains(theme)
+    var colors = original ? [0xF5D2A0, 0xE9910E] : themes[theme]
+    var highlight = colors[0]
+    var accent = colors[1]
+    if style == "Solid"
+      return [accent, accent, accent, accent, accent, accent, accent, accent]
+    end
+    if style == "Chrome"
+      return [self.mix(accent, highlight, 75), self.mix(accent, highlight, 45),
+              self.mix(accent, 0, 35), highlight, self.mix(accent, highlight, 30),
+              accent, self.mix(accent, 0, 45), self.mix(accent, 0, 25)]
+    end
+    if original
+      return [0xF5D2A0, 0xF5D2A0, 0xEFAE50, 0xE9910E, 0xE9910E, 0x925B0D, 0x925B0D, 0x4C310B]
+    end
+    var shade = self.mix(accent, 0, 28)
+    return [highlight, highlight, self.mix(highlight, accent, 50), accent, accent,
+            shade, shade, self.mix(accent, 0, 46)]
+  end
+
+  def build_glyphs(square, digit_width)
+    # Six-bit rows from the mockup, leftmost pixel in the high bit.
+    var digits
+    if square
+      digits = [
+        [0x3F, 0x3F, 0x33, 0x33, 0x33, 0x33, 0x3F, 0x3F],
+        [0x0C, 0x1C, 0x0C, 0x0C, 0x0C, 0x0C, 0x3F, 0x3F],
+        [0x3F, 0x3F, 0x03, 0x3F, 0x3F, 0x30, 0x3F, 0x3F],
+        [0x3F, 0x3F, 0x03, 0x1F, 0x1F, 0x03, 0x3F, 0x3F],
+        [0x33, 0x33, 0x33, 0x3F, 0x3F, 0x03, 0x03, 0x03],
+        [0x3F, 0x3F, 0x30, 0x3F, 0x3F, 0x03, 0x3F, 0x3F],
+        [0x3F, 0x3F, 0x30, 0x3F, 0x3F, 0x33, 0x3F, 0x3F],
+        [0x3F, 0x3F, 0x03, 0x06, 0x0C, 0x0C, 0x0C, 0x0C],
+        [0x3F, 0x3F, 0x33, 0x3F, 0x3F, 0x33, 0x3F, 0x3F],
+        [0x3F, 0x3F, 0x33, 0x3F, 0x3F, 0x03, 0x3F, 0x3F]
+      ]
+    else
+      digits = [
+        [0x1E, 0x3F, 0x33, 0x33, 0x33, 0x33, 0x3F, 0x1E],
+        [0x0C, 0x1C, 0x3C, 0x0C, 0x0C, 0x0C, 0x3F, 0x3F],
+        [0x1E, 0x3F, 0x03, 0x0E, 0x1C, 0x30, 0x3F, 0x3F],
+        [0x3E, 0x3F, 0x03, 0x1E, 0x1E, 0x03, 0x3F, 0x3E],
+        [0x33, 0x33, 0x33, 0x3F, 0x3F, 0x03, 0x03, 0x03],
+        [0x3F, 0x3F, 0x30, 0x3E, 0x1F, 0x03, 0x3F, 0x3E],
+        [0x1E, 0x3F, 0x30, 0x3E, 0x3F, 0x33, 0x3F, 0x1E],
+        [0x3F, 0x3F, 0x03, 0x06, 0x0C, 0x0C, 0x18, 0x18],
+        [0x1E, 0x3F, 0x33, 0x1E, 0x3F, 0x33, 0x3F, 0x1E],
+        [0x1E, 0x3F, 0x33, 0x3F, 0x1F, 0x03, 0x3F, 0x1E]
+      ]
+    end
+    digits.push([0, 0, 0, 0x1E, 0x1E, 0, 0, 0])
+
+    # Precompute horizontal runs so draw() can paint spans, not individual LEDs.
+    self.glyphs = []
+    for rows : digits
+      var spans = []
+      for y : 0 .. self.panel_height - 1
+        var row = rows[y * 8 / self.panel_height]
+        var x = 0
+        while x < 6
+          if (row & (0x20 >> x)) == 0
+            x += 1
+          else
+            var start = x
+            while x < 6 && (row & (0x20 >> x)) != 0
+              x += 1
+            end
+            var left = (start * digit_width + 3) / 6
+            var right = (x * digit_width + 3) / 6
+            if right > left
+              spans.push(y)
+              spans.push(left)
+              spans.push(right - left)
+            end
+          end
+        end
+      end
+      self.glyphs.push(spans)
+    end
+  end
+
+  def init()
+    self.panel_height = height()
+    var panel_width = width()
+    var gap = (panel_width + 12) / 32
+    self.colon_width = gap * 2
+    self.colon_x = (panel_width - self.colon_width) / 2
+    var digit_width = (panel_width - self.colon_width - 4 * gap) / 4
+    self.digit_x = [0, digit_width + gap, panel_width - 2 * digit_width - gap, panel_width - digit_width]
+    self.animation = store.get("animation")
+    self.bands = self.palette(store.get("theme"), store.get("style"))
+    self.build_glyphs(store.get("shape") == "Square", digit_width)
+  end
+
+  def draw_glyph(x, digit, offset, brightness)
+    var spans = self.glyphs[digit]
+    var count = size(spans)
+    var panel_height = self.panel_height
+    var bands = self.bands
+    var index = 0
+    var last_row = -1
+    var color = 0
+    while index < count
+      var row = spans[index]
+      var y = row + offset
+      if y >= 0 && y < panel_height
+        if row != last_row
+          color = bands[row * 8 / panel_height]
+          if brightness < 100
+            color = self.mix(0, color, brightness)
+          end
+          last_row = row
+        end
+        rect_fill(x + spans[index + 1], y, spans[index + 2], 1, color)
+      end
+      index += 3
+    end
+  end
+
+  def draw_digit(x, digit, previous, phase)
+    if digit == previous
+      self.draw_glyph(x, digit, 0, 100)
+    elif self.animation == "Scroll"
+      var offset = phase * self.panel_height / 500
+      self.draw_glyph(x, previous, offset, 100)
+      self.draw_glyph(x, digit, offset - self.panel_height, 100)
+    elif phase < 250
+      self.draw_glyph(x, previous, 0, 100 - phase * 100 / 250)
+    else
+      self.draw_glyph(x, digit, 0, (phase - 250) * 100 / 250)
+    end
+  end
+
+  def draw()
+    clear()
+    var panel_height = self.panel_height
+    for y : 0 .. panel_height - 1
+      var row = y * 8 / panel_height
+      if row == 2 || row == 3 || row == 5 || row == 6
+        rect_fill(self.colon_x, y, self.colon_width, 1, self.bands[row])
+      end
+    end
+
+    var hours = hour()
+    var minutes = minute()
+    var epoch = epoch_ms()
+    if hours < 0 || minutes < 0 || epoch < 0
+      for x : self.digit_x
+        self.draw_glyph(x, 10, 0, 100)
+      end
+      return
+    end
+
+    var previous_hour = hours
+    var previous_minute = minutes
+    var phase = epoch % 60000
+    if phase < 500 && (self.animation == "Scroll" || self.animation == "Fade")
+      previous_minute = (minutes + 59) % 60
+      if minutes == 0
+        previous_hour = (hours + 23) % 24
+      end
+    end
+    self.draw_digit(self.digit_x[0], hours / 10, previous_hour / 10, phase)
+    self.draw_digit(self.digit_x[1], hours % 10, previous_hour % 10, phase)
+    self.draw_digit(self.digit_x[2], minutes / 10, previous_minute / 10, phase)
+    self.draw_digit(self.digit_x[3], minutes % 10, previous_minute % 10, phase)
+  end
+end
+
+return OmaClock()

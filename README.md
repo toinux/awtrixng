@@ -11,6 +11,7 @@ These scripts run directly on the device and join the app rotation. Clock and on
 | Script | Description | Version |
 |--------|-------------|---------|
 | **[Anothertime](#anothertime)** | Always-on time display with rotating widgets (date, temperature, humidity, battery) and a week indicator | 1.4.0 |
+| **[OmaClock](#omaclock)** | Full-panel Omarchy-inspired clock with selectable palettes, digit styles and minute transitions | 1.0.0 |
 | **[Tesla](#tesla)** | TeslaMate battery level, charging power and animated plug | 1.6.0 |
 | **[Quotagent](#quotagent)** | One or two usage quotas with countdowns and pace markers over MQTT | 1.0.0 |
 | **[LavaLamp](apps/lavalamp/src/lavalamp.ax)** | Ambient lava lamp: wax blobs heat, rise, merge and sink at up to 40 fps | 1.0.0 |
@@ -19,6 +20,23 @@ These scripts run directly on the device and join the app rotation. Clock and on
 ---
 
 ## Anothertime
+## OmaClock
+
+[`omaclock.ax`](apps/omaclock/src/omaclock.ax) displays local 24-hour time across the 32×8 and 52×16 panels. The colon stays fixed and only changing digits animate, for 500 ms at the start of the minute.
+
+Open the OmaClock settings in AWTRIX to combine:
+
+| Setting | Options (default in bold) |
+|---|---|
+| Theme | **Omarchy Original**, Tokyo Night, Hackerman, Gruvbox, Catppuccin, Matte Black, Flexoki Light |
+| Digit style | **Gradient**, Chrome, Solid |
+| Digit shape | **Rounded**, Square |
+| Digit animation | **Scroll**, Fade, None |
+
+The six desktop-inspired palettes use colors from [Omarchy v4.6.0](https://github.com/omacom/omarchy/tree/v4.6.0/themes). Install with `./deploy.sh omaclock`.
+
+---
+
 
 A refined clock face that keeps the time visible at all times while cycling through additional information on the side.
 
