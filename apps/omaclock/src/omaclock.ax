@@ -1,12 +1,14 @@
 # @name OmaClock
-# @desc Full-panel clock with Omarchy palettes
-# @version 1.5.0
+# @desc Full-panel clock with Omarchy palettes and adjustable digit transitions
+# @version 1.6.0
 # @config theme select "Theme" default="Omarchy Original" options="Omarchy Original,Tokyo Night,Hackerman,Retro 82,Catppuccin,Lupine,Flexoki Light,Custom"
 # @config custom_highlight color "Custom highlight" default=#F5D2A0
 # @config custom_accent color "Custom accent" default=#E9910E
 # @config style select "Digit style" default=Gradient options=Gradient,Relief,Solid
 # @config shape select "Digit shape" default=Rounded options=Rounded,Square
-# @config animation select "Digit animation" default=Scroll options=Scroll,Fade,None
+# @config animation select "Digit animation" default=Scroll options=Scroll,Fade,Scanline,None
+# @config duration_ms slider "Animation duration" min=0 max=2000 default=500 unit=ms
+# @config scope select "Animation scope" default="Changed digits" options="Changed digits,All digits"
 # @config separator select "Separator animation" default=Fade options=Blink,Fade,None
 # @config background bool "Background pixels" default=true
 # @config background_color color "Background pixel color" default=#9ECE6A
@@ -15,9 +17,9 @@ import math
 
 class OmaClock
   var panel_height, digit_x, colon_x
-  var glyphs, colors, animation, separator, transition_ms
+  var glyphs, colors, animation, animate_all, separator, transition_ms
   var last_epoch, displayed_time, transition_from
-  var background_color
+  var background_color, scan_levels, scan_highlight, scan_cut
 
   def mix(base_color, target_color, percent)
     var red = (((base_color >> 16) & 255) * (100 - percent) + ((target_color >> 16) & 255) * percent) / 100
@@ -51,6 +53,7 @@ class OmaClock
       highlight = 0xF5D2A0
       accent = 0xE9910E
     end
+    self.scan_highlight = highlight
     if style == "Solid"
       return [accent, accent, accent, accent, accent, accent, accent, accent]
     end
@@ -168,13 +171,18 @@ class OmaClock
     var digit_width = (panel_width - colon_width - 4 * gap) / 4
     self.digit_x = [0, digit_width + gap, panel_width - 2 * digit_width - gap, panel_width - digit_width]
     self.animation = store.get("animation")
+    self.animate_all = store.get("scope") == "All digits"
     self.separator = store.get("separator")
-    self.transition_ms = 500
+    self.transition_ms = store.get("duration_ms")
     self.last_epoch = -1
     self.displayed_time = 0
     self.transition_from = 0
     var style = store.get("style")
     self.colors = self.palette(store.get("theme"), style)
+    if self.animation == "Scanline"
+      self.scan_levels = bytes()
+      self.scan_levels.resize(self.panel_height)
+    end
     self.build_glyphs(store.get("shape") == "Square", digit_width, colon_width, style == "Relief")
     self.background_color = store.get("background") ? store.get("background_color") : 0
   end
@@ -209,7 +217,25 @@ class OmaClock
     end
   end
 
-  def draw_glyph(x, digit, offset, brightness)
+  def update_scanline(phase)
+    # Scale the rise, sweep and trail together. Switch each row at its peak.
+    var progress = phase * 2360 / self.transition_ms
+    self.scan_cut = 0
+    for row : 0 .. self.panel_height - 1
+      var age = progress - 240 - row * 1120 / (self.panel_height - 1)
+      if age >= 0
+        self.scan_cut = row + 1
+      end
+      var level = 0
+      if age > -240 && age < 1000
+        var t = age < 0 ? (240 + age) * 100 / 240 : (1000 - age) / 10
+        level = t * t * (300 - 2 * t) / 10000
+      end
+      self.scan_levels[row] = level
+    end
+  end
+
+  def draw_glyph(x, digit, offset, brightness, scan_part)
     var spans = self.glyphs[digit]
     var count = spans.size()
     var panel_height = self.panel_height
@@ -220,10 +246,17 @@ class OmaClock
     while index < count
       var row = spans[index]
       var y = row + offset
-      if y >= 0 && y < panel_height
+      # Positive draws the new rows above the cut, negative the old rows below it.
+      if scan_part > 0 && row >= self.scan_cut
+        break
+      end
+      if y >= 0 && y < panel_height && (scan_part >= 0 || row >= self.scan_cut)
         var band = spans[index + 3]
-        if band != last_band
+        if band != last_band || scan_part != 0
           color = colors[band]
+          if scan_part != 0
+            color = self.mix(color, self.scan_highlight, self.scan_levels[row])
+          end
           if brightness < 100
             color = self.mix(0, color, brightness)
           end
@@ -237,24 +270,30 @@ class OmaClock
 
   def draw_digit(x, digit, previous, phase)
     var duration = self.transition_ms
-    if digit != previous && phase < duration
-      if self.animation == "Scroll"
+    if phase < duration && (digit != previous || self.animate_all)
+      if self.animation == "Scanline"
+        self.draw_glyph(x, digit, 0, 100, 1)
+        if self.scan_cut < self.panel_height
+          self.draw_glyph(x, previous, 0, 100, -1)
+        end
+        return
+      elif self.animation == "Scroll"
         var distance = self.panel_height + 2
         var offset = phase * distance / duration
-        self.draw_glyph(x, previous, offset, 100)
-        self.draw_glyph(x, digit, offset - distance, 100)
+        self.draw_glyph(x, previous, offset, 100, 0)
+        self.draw_glyph(x, digit, offset - distance, 100, 0)
         return
       elif self.animation == "Fade"
-        var midpoint = duration / 2
-        if phase < midpoint
-          self.draw_glyph(x, previous, 0, 100 - phase * 100 / midpoint)
+        var progress = phase * 200 / duration
+        if progress < 100
+          self.draw_glyph(x, previous, 0, 100 - progress, 0)
         else
-          self.draw_glyph(x, digit, 0, (phase - midpoint) * 100 / midpoint)
+          self.draw_glyph(x, digit, 0, progress - 100, 0)
         end
         return
       end
     end
-    self.draw_glyph(x, digit, 0, 100)
+    self.draw_glyph(x, digit, 0, 100, 0)
   end
 
   def draw_separator(epoch)
@@ -272,7 +311,7 @@ class OmaClock
 
     if brightness > 0 || self.background_color != 0
       var colon = 11
-      self.draw_glyph(self.colon_x, colon, 0, brightness)
+      self.draw_glyph(self.colon_x, colon, 0, brightness, 0)
     end
   end
 
@@ -291,7 +330,7 @@ class OmaClock
       var dash = 10
       var digit_index = 0
       while digit_index < size(digit_x)
-        self.draw_glyph(digit_x[digit_index], dash, 0, 100)
+        self.draw_glyph(digit_x[digit_index], dash, 0, 100, 0)
         digit_index += 1
       end
       return
@@ -309,7 +348,10 @@ class OmaClock
     self.displayed_time = time_of_day
     var previous_hour = self.transition_from / 60
     var previous_minute = self.transition_from % 60
-    var phase = epoch % 60000
+    var phase = self.transition_from == time_of_day ? self.transition_ms : epoch % 60000
+    if self.scan_levels != nil && phase < self.transition_ms
+      self.update_scanline(phase)
+    end
     self.draw_digit(digit_x[0], hours / 10, previous_hour / 10, phase)
     self.draw_digit(digit_x[1], hours % 10, previous_hour % 10, phase)
     self.draw_digit(digit_x[2], minutes / 10, previous_minute / 10, phase)

@@ -11,7 +11,7 @@ These scripts run directly on the device and join the app rotation. Clock and on
 | Script | Description | Version |
 |--------|-------------|---------|
 | **[Anothertime](#anothertime)** | Always-on time display with rotating widgets (date, temperature, humidity, battery) and a week indicator | 1.4.0 |
-| **[OmaClock](#omaclock)** | Full-panel Omarchy-inspired clock with custom palettes and animated background pixels | 1.5.0 |
+| **[OmaClock](#omaclock)** | Full-panel Omarchy-inspired clock with custom palettes, adjustable digit transitions and animated background pixels | 1.6.0 |
 | **[Tesla](#tesla)** | TeslaMate battery level, charging power and animated plug | 1.6.0 |
 | **[Quotagent](#quotagent)** | One or two usage quotas with countdowns and pace markers over MQTT | 1.0.0 |
 | **[LavaLamp](apps/lavalamp/src/lavalamp.ax)** | Ambient lava lamp: wax blobs heat, rise, merge and sink at up to 40 fps | 1.0.0 |
@@ -21,7 +21,7 @@ These scripts run directly on the device and join the app rotation. Clock and on
 
 ## OmaClock
 
-[`omaclock.ax`](apps/omaclock/src/omaclock.ax) displays local 24-hour time across the 32×8 and 52×16 panels. Only changing digits animate at the start of the minute, for 500 ms. Scroll leaves two blank pixel rows between the outgoing and incoming digits. Separately, the colon can blink, fade in and out every other second like Anothertime, or stay lit.
+[`omaclock.ax`](apps/omaclock/src/omaclock.ax) displays local 24-hour time across the 32×8 and 52×16 panels. Animations run once when the minute changes while the clock is visible. Scroll leaves two blank pixel rows between the outgoing and incoming digits. Scanline replaces each row as the bright line passes, then fades back to the selected style. The duration includes the fading trail. Separately, the colon can blink, fade in and out every other second like Anothertime, or stay lit.
 
 Open the OmaClock settings in AWTRIX to combine:
 
@@ -30,7 +30,9 @@ Open the OmaClock settings in AWTRIX to combine:
 | Theme | **Omarchy Original**, Tokyo Night, Hackerman, Retro 82, Catppuccin, Lupine, Flexoki Light, Custom |
 | Digit style | **Gradient**, Relief, Solid |
 | Digit shape | **Rounded**, Square |
-| Digit animation | **Scroll**, Fade, None |
+| Digit animation | **Scroll**, Fade, Scanline, None |
+| Animation duration | 0–2000 ms (**500 ms**); 0 switches instantly |
+| Animation scope | **Changed digits**, All digits |
 | Separator animation | Blink, **Fade**, None |
 | Background pixels | **On**, Off |
 | Background pixel color | **`#9ECE6A`**, or any custom color |
