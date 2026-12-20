@@ -14,7 +14,7 @@ These scripts run directly on the device and join the app rotation. Clock and on
 | **[OmaClock](#omaclock)** | Full-panel Omarchy-inspired clock with custom palettes, adjustable digit transitions and animated background pixels | 1.6.0 |
 | **[Tesla](#tesla)** | TeslaMate battery level, charging power and animated plug | 1.6.0 |
 | **[Quotagent](#quotagent)** | One or two usage quotas with countdowns and pace markers over MQTT | 1.0.0 |
-| **[LavaLamp](apps/lavalamp/src/lavalamp.ax)** | Ambient lava lamp: wax blobs heat, rise, merge and sink at up to 40 fps | 1.0.0 |
+| **[LavaLamp](apps/lavalamp/src/lavalamp.ax)** | Ambient lava lamp: wax blobs heat, rise, merge and sink at up to 40 fps, with heat shading, base glow, palettes and colour cycling | 1.1.0 |
 | **[Mandelbrot](apps/mandelbrot/src/mandelbrot.ax)** | Endless Mandelbrot zoom (×12 000 on float32) hopping between seven hand-picked spots, with cycling colours | 1.0.0 |
 
 ---

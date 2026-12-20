@@ -1,47 +1,73 @@
 # @name LavaLamp
 # @desc Ambient lava lamp with wax blobs that heat, rise, merge and sink
 # @author toinux@gmail.com
-# @version 1.0.0
+# @version 1.1.0
+# @config pal select "Palette" default=custom options=custom,blue,acid,violet,pink,amber help="custom uses the two colors below"
+# @config hc bool "Color cycle" default=false
+# @config hp slider "Cycle period" min=10 max=300 default=60 unit=s
 # @config lc color "Lava color" default=#FF3000
 # @config bg color "Background color" default=#200008
 # @config nb slider "Blobs" min=2 max=6 default=4
 # @config sp slider "Speed" min=1 max=10 default=3
+# @config sz select "Blobs on tall panels" default=smaller options=classic,smaller,fewer help="classic: 1.0 look scaled up; smaller: more, smaller blobs; fewer: same size, fewer blobs"
+# @config gw slider "Base glow" min=0 max=100 default=50 unit=%
+# @config wd select "Drift" default=wander options=sway,wander help="sway: each blob rocks around its column; wander: blobs pick a new spot at each turn"
 
 import math
 
 # Rendering works in fixed point: positions in 1/8 px; a blob's field reaches twice its radius.
 # Sizes, speeds and zones were tuned on 8 rows and scale with height() (k), so taller panels
 # keep the same proportions; wider panels get more blobs, up to the 6 unrolled slots.
+# Blob radii scale with rk: k (classic) or sqrt(k) (smaller), which keeps the 8-row wax coverage.
 class LavaLamp
   var bg, count, speed
-  var lava_r, lava_g, lava_b, edge_r, edge_g, edge_b, hot_r, hot_g, hot_b
-  var bx, by, vx, vy, heat, rad, phase, freq   # per-blob physics (floats, px)
-  var qx, qy, qt, span, reach, scale           # per-blob render params (1/8 px ints)
+  var lava_r, lava_g, lava_b, edge_r, edge_g, edge_b, hot_r, hot_g, hot_b, cool
+  var base_lava, base_bg, rows, glow, wander, cycle, hue_deg, hue_tick
+  var bx, by, vx, vy, heat, rad, phase, freq, tx, side   # per-blob physics (floats, px)
+  var qx, qy, qt, span, reach, base, scale, melt         # per-blob render params (1/8 px ints)
   var last_ms, clock, tick
-  var k, band, bandm                           # height / 8; puddle edge band (1/8 px), its field scale
+  var k, rk, band, bandm                       # height / 8, blob scale; puddle edge band (1/8 px), its field scale
 
   def init()
-    self.bg = store.get("bg")
-    self.speed = store.get("sp") / 3.0
     var lava = store.get("lc")
-    var hot = self.blend(0xFFD060, lava, 0.6)
-    self.lava_r = (lava >> 16) & 255
-    self.lava_g = (lava >> 8) & 255
-    self.lava_b = lava & 255
-    self.edge_r = (self.bg >> 16) & 255
-    self.edge_g = (self.bg >> 8) & 255
-    self.edge_b = self.bg & 255
-    self.hot_r = ((hot >> 16) & 255) - self.lava_r
-    self.hot_g = ((hot >> 8) & 255) - self.lava_g
-    self.hot_b = (hot & 255) - self.lava_b
+    var bg = store.get("bg")
+    var p = {"blue": [0x00A0FF, 0x000818], "acid": [0x60FF20, 0x001008], "violet": [0xC040FF, 0x0C0018],
+             "pink": [0xFF2080, 0x140010], "amber": [0xFFA000, 0x180800]}.find(store.get("pal"))
+    if p != nil
+      lava = p[0]
+      bg = p[1]
+    end
+    self.base_lava = lava
+    self.base_bg = bg
+    self.speed = store.get("sp") / 3.0
+    self.glow = store.get("gw") * 0.0045
+    self.wander = store.get("wd") == "wander"
+    self.cycle = store.get("hc") ? 360.0 / store.get("hp") : 0.0
+    self.hue_deg = 0.0
+    self.hue_tick = 0
 
     var w = width()
     var h = height()
     self.k = h / 8.0
-    self.count = int(store.get("nb") * w / 32.0 + 0.5)
+    var sz = store.get("sz")
+    self.rk = sz == "smaller" ? math.sqrt(self.k) : self.k
+    if sz == "fewer"
+      self.count = int(store.get("nb") * w / (32.0 * self.k) + 0.5)
+    else
+      self.count = int(store.get("nb") * w / 32.0 + 0.5)
+    end
     if self.count > 6 self.count = 6 end
+    if self.count < 1 self.count = 1 end
     self.band = int(16 * self.k)
     self.bandm = 4194304 / (self.band * self.band)
+    self.rows = []
+    var y = 0
+    while y < h
+      self.rows.push(bg)
+      y += 1
+    end
+    self.palette(0)
+
     self.bx = []
     self.by = []
     self.vx = []
@@ -50,30 +76,39 @@ class LavaLamp
     self.rad = []
     self.phase = []
     self.freq = []
+    self.tx = []
+    self.side = []
     self.qx = []
     self.qy = []
     self.qt = []
     self.span = []
     self.reach = []
+    self.base = []
     self.scale = []
+    self.melt = []
     var i = 0
     while i < self.count
-      var r = (1.6 + self.rnd(11) / 10.0) * self.k
+      var r = (1.6 + self.rnd(11) / 10.0) * self.rk
       var r8 = int(r * 16)                     # field support 2r, in 1/8 px
+      var x = (i + 0.5) * w / self.count
       self.rad.push(r)
-      self.bx.push((i + 0.5) * w / self.count)
+      self.bx.push(x)
       self.by.push(self.rnd(h * 10) / 10.0)
       self.vx.push(0.0)
       self.vy.push(0.0)
       self.heat.push(self.rnd(100) / 100.0)
       self.phase.push(self.rnd(628) / 100.0)
       self.freq.push(0.15 + self.rnd(25) / 100.0)
+      self.tx.push(x)
+      self.side.push(0)
       self.qx.push(0)
       self.qy.push(0)
       self.qt.push(0)
       self.span.push(r8)
       self.reach.push(r8 * r8)
-      self.scale.push(4194304 / (r8 * r8))   # field 4096 at the centre after >> 16
+      self.base.push(4194304 / (r8 * r8))    # field 4096 at the centre after >> 16
+      self.scale.push(4194304 / (r8 * r8))
+      self.melt.push(0)
       i += 1
     end
 
@@ -94,6 +129,72 @@ class LavaLamp
     return rgb(r, g, blue)
   end
 
+  # Rotates a colour's hue by deg degrees through HSV.
+  def hue(c, deg)
+    var r = ((c >> 16) & 255) / 255.0
+    var g = ((c >> 8) & 255) / 255.0
+    var b = (c & 255) / 255.0
+    var mx = r
+    if g > mx mx = g end
+    if b > mx mx = b end
+    var mn = r
+    if g < mn mn = g end
+    if b < mn mn = b end
+    var d = mx - mn
+    if d == 0 || deg == 0 return c end
+    var hh
+    if mx == r
+      hh = (g - b) / d
+    elif mx == g
+      hh = (b - r) / d + 2
+    else
+      hh = (r - g) / d + 4
+    end
+    hh = hh + deg / 60.0
+    while hh < 0 hh += 6 end
+    while hh >= 6 hh -= 6 end
+    var s = int(hh)
+    var f = hh - s
+    var v = int(mx * 255)
+    var lo = int(mn * 255)
+    var up = int(lo + (v - lo) * f)
+    var dn = int(v - (v - lo) * f)
+    if s == 0 return rgb(v, up, lo) end
+    if s == 1 return rgb(dn, v, lo) end
+    if s == 2 return rgb(lo, v, up) end
+    if s == 3 return rgb(lo, dn, v) end
+    if s == 4 return rgb(up, lo, v) end
+    return rgb(v, lo, dn)
+  end
+
+  # Derives every drawing colour from the base palette rotated by deg.
+  def palette(deg)
+    var lava = self.hue(self.base_lava, deg)
+    var bg = self.hue(self.base_bg, deg)
+    var hot = self.blend(0xFFD060, lava, 0.6)
+    self.bg = bg
+    self.lava_r = (lava >> 16) & 255
+    self.lava_g = (lava >> 8) & 255
+    self.lava_b = lava & 255
+    self.edge_r = (bg >> 16) & 255
+    self.edge_g = (bg >> 8) & 255
+    self.edge_b = bg & 255
+    self.hot_r = ((hot >> 16) & 255) - self.lava_r
+    self.hot_g = ((hot >> 8) & 255) - self.lava_g
+    self.hot_b = (hot & 255) - self.lava_b
+    self.cool = self.blend(lava, 0, 0.45)
+    # the heater in the base warms the lower rows of the background
+    var rows = self.rows
+    var h = size(rows)
+    var y = 0
+    while y < h
+      var g = (y + 0.5) / h - 0.35
+      g = g > 0 ? g / 0.65 : 0.0
+      rows[y] = self.blend(lava, bg, g * g * self.glow)
+      y += 1
+    end
+  end
+
   def step(dt, w, h)
     var bx = self.bx
     var by = self.by
@@ -102,6 +203,7 @@ class LavaLamp
     var heat = self.heat
     var t = self.clock
     var k = self.k
+    var rk = self.rk
     self.tick = 1 - self.tick
     dt *= 2
     var i = self.tick
@@ -111,9 +213,9 @@ class LavaLamp
       var tp = heat[i]
       # small blobs heat and cool faster; the middle keeps its temperature
       if y > h - 2.0 * k
-        tp += dt * 0.6 * k / r
+        tp += dt * 0.6 * rk / r
       elif y < 1.5 * k
-        tp -= dt * 0.6 * k / r
+        tp -= dt * 0.6 * rk / r
       else
         tp -= dt * 0.03
       end
@@ -122,21 +224,37 @@ class LavaLamp
       heat[i] = tp
 
       var v = vy[i]
+      var edge = 0
       v += ((0.5 - tp) * 4.0 * k - v * 0.9) * dt
       y += v * dt
       if y > h - 0.8 * k
         y = h - 0.8 * k
         if v > 0 v = 0.0 end
+        edge = 1
       end
       if y < 0 - r * 0.4
         y = 0 - r * 0.4
         if v < 0 v = 0.0 end
+        edge = -1
       end
       vy[i] = v
       by[i] = y
 
       var u = vx[i]
-      u += (math.sin(t * self.freq[i] + self.phase[i]) * 0.7 * k - u) * dt * 0.8
+      var sway = math.sin(t * self.freq[i] + self.phase[i])
+      if self.wander
+        # a blob picks a new column each time it reaches the top or the bottom
+        if edge != 0 && edge != self.side[i]
+          self.tx[i] = 1 + self.rnd((w - 3) * 10) / 10.0
+        end
+        self.side[i] = edge
+        var pull = (self.tx[i] - bx[i]) * 0.4
+        if pull > 1.2 * k pull = 1.2 * k end
+        if pull < 0 - 1.2 * k pull = 0 - 1.2 * k end
+        u += (pull + sway * 0.35 * k - u) * dt * 0.8
+      else
+        u += (sway * 0.7 * k - u) * dt * 0.8
+      end
       var x = bx[i] + u * dt
       if x < 1
         x = 1.0
@@ -149,6 +267,9 @@ class LavaLamp
       vx[i] = u
       bx[i] = x
 
+      # hot wax expands: a hotter blob gets a stronger field, so it looks bigger and brighter
+      self.scale[i] = int(self.base[i] * (0.85 + 0.35 * tp))
+      self.melt[i] = int(tp * 256)
       self.qx[i] = int(x * 8)
       self.qy[i] = int(y * 8)
       self.qt[i] = (self.qy[i] - self.span[i]) >> 3
@@ -156,15 +277,23 @@ class LavaLamp
     end
   end
 
-  # The hot loop touches no list: on the device a list read costs ~25 µs, local arithmetic ~5 µs.
-  # Blob slots are unrolled into locals. Field units: 4096 = blob centre, 2304 = blob edge.
+  # The hot loop touches no list except the glow rows: on the device a list read costs ~25 µs,
+  # local arithmetic ~5 µs. Blob slots are unrolled into locals.
+  # Field units: 4096 = blob centre, 2304 = blob edge. Tint: hs / f = field-weighted heat (0..256).
   def draw()
     var now = now_ms()
-    var dt = (now - self.last_ms) / 1000.0
+    var sec = (now - self.last_ms) / 1000.0
     self.last_ms = now
-    if dt > 0.05 dt = 0.05 end
-    dt *= self.speed
+    if sec > 0.05 sec = 0.05 end
+    var dt = sec * self.speed
     self.clock += dt
+
+    if self.cycle > 0
+      self.hue_deg += sec * self.cycle
+      if self.hue_deg >= 360 self.hue_deg -= 360 end
+      self.hue_tick = (self.hue_tick + 1) & 3
+      if self.hue_tick == 0 self.palette(self.hue_deg) end
+    end
 
     var w = width()
     var h = height()
@@ -176,11 +305,13 @@ class LavaLamp
     var rr = self.reach
     var inv = self.scale
     var qt = self.qt
+    var mt = self.melt
     var x0 = -100000
     var y0 = 0
     var r0 = 0
     var i0 = 0
     var t0 = 0
+    var m0 = 0
     var c0 = 0
     if n > 0
       x0 = qx[0]
@@ -188,12 +319,14 @@ class LavaLamp
       r0 = rr[0]
       i0 = inv[0]
       t0 = qt[0]
+      m0 = mt[0]
     end
     var x1 = -100000
     var y1 = 0
     var r1 = 0
     var i1 = 0
     var t1 = 0
+    var m1 = 0
     var c1 = 0
     if n > 1
       x1 = qx[1]
@@ -201,12 +334,14 @@ class LavaLamp
       r1 = rr[1]
       i1 = inv[1]
       t1 = qt[1]
+      m1 = mt[1]
     end
     var x2 = -100000
     var y2 = 0
     var r2 = 0
     var i2 = 0
     var t2 = 0
+    var m2 = 0
     var c2 = 0
     if n > 2
       x2 = qx[2]
@@ -214,12 +349,14 @@ class LavaLamp
       r2 = rr[2]
       i2 = inv[2]
       t2 = qt[2]
+      m2 = mt[2]
     end
     var x3 = -100000
     var y3 = 0
     var r3 = 0
     var i3 = 0
     var t3 = 0
+    var m3 = 0
     var c3 = 0
     if n > 3
       x3 = qx[3]
@@ -227,12 +364,14 @@ class LavaLamp
       r3 = rr[3]
       i3 = inv[3]
       t3 = qt[3]
+      m3 = mt[3]
     end
     var x4 = -100000
     var y4 = 0
     var r4 = 0
     var i4 = 0
     var t4 = 0
+    var m4 = 0
     var c4 = 0
     if n > 4
       x4 = qx[4]
@@ -240,12 +379,14 @@ class LavaLamp
       r4 = rr[4]
       i4 = inv[4]
       t4 = qt[4]
+      m4 = mt[4]
     end
     var x5 = -100000
     var y5 = 0
     var r5 = 0
     var i5 = 0
     var t5 = 0
+    var m5 = 0
     var c5 = 0
     if n > 5
       x5 = qx[5]
@@ -253,6 +394,7 @@ class LavaLamp
       r5 = rr[5]
       i5 = inv[5]
       t5 = qt[5]
+      m5 = mt[5]
     end
 
     var lr = self.lava_r
@@ -264,6 +406,17 @@ class LavaLamp
     var hr = self.hot_r
     var hg = self.hot_g
     var hb = self.hot_b
+    var xr = lr + hr
+    var xg = lg + hg
+    var xb = lb + hb
+    var cr = (self.cool >> 16) & 255
+    var cg = (self.cool >> 8) & 255
+    var cb = self.cool & 255
+    var ar = 0
+    var ag = 0
+    var ab = 0
+    var rows = self.rows
+    var gl = self.glow > 0
     var t = self.clock
     var floor8 = h * 8.0
     var drift = math.sin(t * 0.37) * 2.0
@@ -275,8 +428,17 @@ class LavaLamp
     var dx = 0
     var e = 0
     var q = 0
+    var hs = 0
 
-    clear(self.bg)
+    if gl
+      var y = 0
+      while y < h
+        rect_fill(0, y, w, 1, rows[y])
+        y += 1
+      end
+    else
+      clear(self.bg)
+    end
     var x = 0
     while x < w
       var px = x * 8 + 4
@@ -316,6 +478,7 @@ class LavaLamp
       var py = top * 8 + 4
       while y < h
         var f = 0
+        hs = 0
         if y >= puddle_top
           e = py - s8
           if e >= 0
@@ -324,13 +487,16 @@ class LavaLamp
             q = ((bb - e * e) * bm) >> 16
             f = q * q
           end
+          hs = f * 240
         end
         if c0 > 0
           e = py - y0
           q = c0 - e * e
           if q > 0
             q = (q * i0) >> 16
-            f += q * q
+            q = q * q
+            f += q
+            hs += q * m0
           end
         end
         if c1 > 0
@@ -338,7 +504,9 @@ class LavaLamp
           q = c1 - e * e
           if q > 0
             q = (q * i1) >> 16
-            f += q * q
+            q = q * q
+            f += q
+            hs += q * m1
           end
         end
         if c2 > 0
@@ -346,7 +514,9 @@ class LavaLamp
           q = c2 - e * e
           if q > 0
             q = (q * i2) >> 16
-            f += q * q
+            q = q * q
+            f += q
+            hs += q * m2
           end
         end
         if c3 > 0
@@ -354,7 +524,9 @@ class LavaLamp
           q = c3 - e * e
           if q > 0
             q = (q * i3) >> 16
-            f += q * q
+            q = q * q
+            f += q
+            hs += q * m3
           end
         end
         if c4 > 0
@@ -362,7 +534,9 @@ class LavaLamp
           q = c4 - e * e
           if q > 0
             q = (q * i4) >> 16
-            f += q * q
+            q = q * q
+            f += q
+            hs += q * m4
           end
         end
         if c5 > 0
@@ -370,17 +544,31 @@ class LavaLamp
           q = c5 - e * e
           if q > 0
             q = (q * i5) >> 16
-            f += q * q
+            q = q * q
+            f += q
+            hs += q * m5
           end
         end
         if f >= 1280
+          if gl && f < 2304
+            e = rows[y]
+            er = (e >> 16) & 255
+            eg = (e >> 8) & 255
+            eb = e & 255
+          end
+          # cold wax darkens toward cool, hot wax keeps the lava colour and a brighter core
+          q = hs / f
+          ar = cr + ((lr - cr) * q >> 8)
+          ag = cg + ((lg - cg) * q >> 8)
+          ab = cb + ((lb - cb) * q >> 8)
           if f < 2304
-            q = (f - 1280) >> 2
-            pixel(x, y, rgb(er + ((lr - er) * q >> 8), eg + ((lg - eg) * q >> 8), eb + ((lb - eb) * q >> 8)))
+            e = (f - 1280) >> 2
+            pixel(x, y, rgb(er + ((ar - er) * e >> 8), eg + ((ag - eg) * e >> 8), eb + ((ab - eb) * e >> 8)))
           else
-            q = (f - 2304) >> 4
-            if q > 255 q = 255 end
-            pixel(x, y, rgb(lr + (hr * q >> 8), lg + (hg * q >> 8), lb + (hb * q >> 8)))
+            e = (f - 2304) >> 4
+            if e > 255 e = 255 end
+            e = e * (80 + (q * 176 >> 8)) >> 8
+            pixel(x, y, rgb(ar + ((xr - ar) * e >> 8), ag + ((xg - ag) * e >> 8), ab + ((xb - ab) * e >> 8)))
           end
         end
         y += 1
